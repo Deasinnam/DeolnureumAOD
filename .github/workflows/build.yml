@@ -1,5 +1,7 @@
 name: Build APK
 on: [push, workflow_dispatch]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -13,3 +15,10 @@ jobs:
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with: { name: DeolnureumAOD-debug-apk, path: app/build/outputs/apk/debug/app-debug.apk }
+      - run: cp app/build/outputs/apk/debug/app-debug.apk DeolnureumAOD.apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: 덜누름 AOD (최신)
+          files: DeolnureumAOD.apk
+          make_latest: true
