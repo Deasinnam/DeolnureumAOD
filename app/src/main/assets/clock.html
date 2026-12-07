@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deolnureum 레트로 시계</title>
+<style>
+  @font-face { font-family: "Dancing Script"; font-weight: 700; src: url("dancing-script-700.woff2") format("woff2"); font-display: block; }
+  /* VOICE: 조용한 탁상시계 · IDEA: 폰 화면 전체가 80년대 컴퓨터 화면
+     PICTURE: 그림판 / 데스크톱 / 미니 컴퓨터 세 화면 중 하나, 시간이 실제로 흐름
+     COLOUR/TYPE: 1비트 픽셀, 화면마다 두 가지 색 · LAYOUT: 4:3 화면 가득, 누르면 선택 메뉴 */
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+  body { display: flex; align-items: center; justify-content: center; cursor: pointer;
+         -webkit-tap-highlight-color: transparent; user-select: none;
+         font: 16px/1.4 -apple-system, "Noto Sans KR", sans-serif; }
+  canvas { image-rendering: pixelated; image-rendering: crisp-edges; display: block; }
+  #menu { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; gap: 6px; flex-wrap: wrap;
+          justify-content: center; padding: 8px; background: #f4f1e8; color: #111; border: 2px solid #111;
+          box-shadow: 4px 4px 0 #111; opacity: 0; pointer-events: none; transition: opacity .25s; max-width: calc(100vw - 32px); }
+  #menu.on { opacity: 1; pointer-events: auto; }
+  #menu button { min-height: 44px; padding: 0 14px; font: 600 15px/1 inherit; font-family: inherit; color: #111;
+                 background: #fff; border: 2px solid #111; cursor: pointer; }
+  #menu button[aria-pressed="true"] { background: #111; color: #fff; }
+  #menu button:focus-visible { outline: 3px solid #2a7fff; outline-offset: 2px; }
+  #menu .sep { width: 2px; background: #111; margin: 0 2px; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important } }
+</style>
+</head>
+<body>
+<canvas id="c" width="320" height="240" aria-label="레트로 픽셀 시계"></canvas>
+<div id="menu" role="toolbar" aria-label="화면 고르기">
+  <button data-style="paint">그림판</button>
+  <button data-style="desk">데스크톱</button>
+  <button data-style="mini">미니 컴퓨터</button>
+  <span class="sep"></span>
+  <button id="mode">어둡게</button>
+  <button id="full">전체화면</button>
+</div>
+<script>
+{
+  let W = 320, H = 240;
+  const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+  let img = ctx.createImageData(W, H), buf = new Uint8Array(W * H);
+  const off = document.createElement('canvas'); off.width = 320; off.height = 240;
+  const octx = off.getContext('2d', { willReadFrequently: true });
+  const BAYER = [[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]];
+  const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const STYLES = ['paint', 'desk', 'mini'];
+  let style = 'paint', dark = false, battery = null, lastKey = '', revealStart = 0, script = null;
+  try { dark = localStorage.getItem('dn_clock_dark') === '1'; const s = localStorage.getItem('dn_clock_style'); if (STYLES.includes(s)) style = s; } catch (e) {}
+  if (STYLES.includes(location.hash.slice(1))) style = location.hash.slice(1);
+  const Q = new URLSearchParams(location.search), AOD = Q.get('aod') === '1';
+  if (STYLES.includes(Q.get('style'))) style = Q.get('style');
+  if (Q.get('dark') === '1' || AOD) dark = true; else if (Q.get('dark') === '0') dark = false;
+  const NATIVE = window.DeolnureumAOD || null;
+  function readNativeBattery() { try { if (NATIVE) { const v = String(NATIVE.battery()).split(','); battery = { level: parseFloat(v[0]), charging: v[1] === '1' }; } } catch (e) {} }
+  readNativeBattery(); setInterval(readNativeBattery, 30000);
+
+  const F = {
+    '0':"01110100011001110101110011000101110",'1':"00100011000010000100001000010001110",'2':"01110100010000100010001000100011111",
+    '3':"11110000010000101110000010000111110",'4':"00010001100101010010111110001000010",'5':"11111100001111000001000011000101110",
+    '6':"00110010001000011110100011000101110",'7':"11111000010001000100010000100001000",'8':"01110100011000101110100011000101110",
+    '9':"01110100011000101111000010001001100",':':"00000001000010000000001000010000000",'/':"00001000100001000100010000100010000",
+    ' ':"00000000000000000000000000000000000",'.':"00000000000000000000000000000000100",'%':"11001110100001000100010000101110011",
+    'A':"01110100011000111111100011000110001",'B':"11110100011000111110100011000111110",'C':"01111100001000010000100001000001111",
+    'D':"11110100011000110001100011000111110",'E':"11111100001000011110100001000011111",'F':"11111100001000011110100001000010000",
+    'G':"01111100001000010011100011000101111",'H':"10001100011000111111100011000110001",'I':"11111001000010000100001000010011111",
+    'J':"00111000100001000010000101001001100",'K':"10001100101010011000101001001010001",'L':"10000100001000010000100001000011111",
+    'M':"10001110111010110101100011000110001",'N':"10001110011010110011100011000110001",'O':"01110100011000110001100011000101110",
+    'P':"11110100011000111110100001000010000",'R':"11110100011000111110101001001010001",'S':"01111100001000001110000010000111110",
+    'T':"11111001000010000100001000010000100",'U':"10001100011000110001100011000101110",'V':"10001100011000110001100010101000100",
+    'W':"10001100011000110101101011101110001",'Y':"10001100010101000100001000010000100",'Z':"11111000010001000100010001000011111",
+    'z':"00000000001111100010001000100011111"
+  };
+  const px = (x, y, v = 1) => { x |= 0; y |= 0; if (x >= 0 && x < W && y >= 0 && y < H) buf[y * W + x] = v; };
+  const rect = (x, y, w, h, v = 1) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) px(i, j, v); };
+  const frame = (x, y, w, h) => { for (let i = x; i < x + w; i++) { px(i, y); px(i, y + h - 1); } for (let j = y; j < y + h; j++) { px(x, j); px(x + w - 1, j); } };
+  const dith = (x, y, v) => v * 16 > BAYER[((y % 4) + 4) % 4][((x % 4) + 4) % 4] + 0.5;
+  const tw = (s, sc = 1) => s.length * 6 * sc - sc;
+  const text = (s, x, y, v = 1, sc = 1) => { for (const ch of s) { const g = F[ch] || F[' ']; for (let k = 0; k < 35; k++) if (g[k] === '1') rect(x + (k % 5) * sc, y + ((k / 5) | 0) * sc, sc, sc, v); x += 6 * sc; } };
+  const bits = (rows, x, y) => rows.forEach((r, j) => { for (let i = 0; i < r.length; i++) if (r[i] === '1') px(x + i, y + j); });
+  const DAYS = ['SUN','MON','TUE','WED','THU','FRI','SAT'];
+  const hhmm = now => String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+  const dstr = now => DAYS[now.getDay()] + ' ' + (now.getMonth() + 1) + '/' + now.getDate();
+  const shift = now => { const m = now.getMinutes(); return [[0, 1, 0, -1][m % 4], [0, 0, 1, 0][m % 4]]; };  // 번인 방지
+
+  function setSize(w, h) { if (W === w && H === h) return; W = w; H = h; cv.width = w; cv.height = h; img = ctx.createImageData(w, h); buf = new Uint8Array(w * h); fit(); }
+  function batteryIcon(bx, by) {
+    frame(bx, by, 16, 7); rect(bx + 16, by + 2, 2, 3);
+    const lv = battery ? battery.level : 1, bars = Math.max(0, Math.min(3, Math.round(lv * 3)));
+    for (let b = 0; b < bars; b++) rect(bx + 2 + b * 4, by + 2, 3, 3);
+    if (!battery || battery.charging) bits(["010","110","010","011","010"], bx - 5, by);
+  }
+  function menuBar(items, ox, now) {
+    rect(0, 0, W, 13, 0); for (let i = 0; i < W; i++) px(i, 12);
+    bits(["0001000","0011100","1111111","0111110","0110110","1000001"], 5 + ox, 3);   // 별 로고 (오리지널)
+    let mx = 20 + ox; for (const s of items) { text(s, mx, 3); mx += tw(s) + 9; }
+    const ds = dstr(now), bx = W - 27 + ox; batteryIcon(bx, 3); text(ds, bx - 10 - tw(ds), 3);
+  }
+  function stripedTitle(x, y, w, title) {
+    for (let j = 0; j < 6; j++) if (j % 2 === 0) rect(x + 2, y + 3 + j, w - 4, 1);
+    rect(x + ((w - tw(title)) >> 1) - 4, y + 1, tw(title) + 8, 10, 0); text(title, x + ((w - tw(title)) >> 1), y + 2);
+    rect(x + 6, y + 2, 11, 8, 0); frame(x + 8, y + 2, 7, 7);
+    for (let i = x; i < x + w; i++) px(i, y + 11);
+  }
+  function windowBox(x, y, w, h) { rect(x, y, w, h, 0); frame(x, y, w, h); rect(x + 2, y + h, w - 1, 1); rect(x + w, y + 2, 1, h - 1); }
+
+  // ================= 1) 그림판 =================
+  const TOOLS = [
+    "0000001100000111000011100001110000111000011100001100000010000000","0000011000001110000111000011100001110000111100001110000001000000",
+    "0000000011111110100000101000001010000010111111100000000000000000","0000000001111110010000100100001001000010010000100111111000000000",
+    "0000000000111100010000100100001001000010010000100011110000000000","0000000100000010000001000000100000010000001000000100000010000000",
+    "0001100000100100010000100111111001000010010000100100001000000000","0000100000011100001111100111111101111110001111000001100000000000",
+    "0011110001000010100000011000000110000001100000010100001000111100","0000000001111110010110100101101001111110010110100111111000000000",
+    "0001100000111100011111100001100000011000000110000001100000000000","0000000000000000011111100111111001111110011111100000000000000000"];
+  function scriptTime(str) {
+    octx.clearRect(0, 0, 320, 240); octx.fillStyle = '#000'; octx.textAlign = 'center'; octx.textBaseline = 'alphabetic';
+    octx.font = '700 86px "Dancing Script", cursive'; octx.fillText(str, 174, 150);
+    const d = octx.getImageData(0, 0, 320, 240).data, m = new Uint8Array(320 * 240); let minx = 320, maxx = 0;
+    for (let i = 0; i < 320 * 240; i++) if (d[i * 4 + 3] > 110) { m[i] = 1; const x = i % 320; if (x < minx) minx = x; if (x > maxx) maxx = x; }
+    return { m, minx, maxx };
+  }
+  function drawPaint(ts, now) {
+    setSize(320, 240);
+    const key = 'p' + hhmm(now);
+    if (key !== lastKey) { script = scriptTime(hhmm(now)); lastKey = key; revealStart = ts; }
+    const [ox, oy] = shift(now);
+    menuBar(['FILE', 'EDIT', 'VIEW', 'BRUSH', 'CLOCK'], ox, now);
+    const wx = 30 + ox, wy = 18 + oy, ww = 282, wh = 216;
+    windowBox(wx, wy, ww, wh); stripedTitle(wx, wy, ww, 'DEOLNUREUM');
+    const tx = 6 + ox, ty = 24 + oy;
+    for (let k = 0; k < 12; k++) {
+      const cx = tx + (k % 2) * 11, cy = ty + ((k / 2) | 0) * 11;
+      frame(cx, cy, 11, 11); const s = TOOLS[k]; for (let i = 0; i < 64; i++) if (s[i] === '1') px(cx + 2 + i % 8, cy + 2 + ((i / 8) | 0));
+      if (k === 1) for (let j = cy + 1; j < cy + 10; j++) for (let i = cx + 1; i < cx + 10; i++) buf[j * W + i] ^= 1;
+    }
+    for (let k = 0; k < 4; k++) rect(tx + 4, ty + 72 + k * 6, 14, k + 1);
+    const py = wy + wh - 22, pxs = wx + 30;
+    for (let k = 0; k < 18; k++) {
+      const x0 = pxs + k * 13; frame(x0, py, 12, 12);
+      for (let j = py + 1; j < py + 11; j++) for (let i = x0 + 1; i < x0 + 11; i++) if (k % 3 === 2 ? ((i + j) % 4 === 0) : dith(i, j, k / 17)) px(i, j);
+    }
+    frame(wx + 6, py - 2, 18, 16); for (let j = py; j < py + 12; j++) for (let i = wx + 8; i < wx + 22; i++) if (dith(i, j, 0.5)) px(i, j);
+    for (let i = wx + 1; i < wx + ww - 1; i++) px(i, py - 6);
+    const t = reduce ? 1 : Math.min(1, (ts - revealStart) / 2600);
+    const edge = script.minx - 2 + (script.maxx - script.minx + 4) * t;
+    for (let y = wy + 13; y < py - 7; y++) for (let x = wx + 1; x < wx + ww - 1; x++) {
+      const sx = x - ox, sy = y - oy - 8;
+      if (sx >= 0 && sx < 320 && sy >= 0 && sy < 240 && script.m[sy * 320 + sx] && sx <= edge) px(x, y);
+    }
+    if (t < 1) bits(["00011","00111","01110","11100","11000"], (edge + ox) | 0, 106 + oy);
+    return { ink: [[22, 38, 48], [150, 214, 228]], paper: [[168, 220, 232], [6, 14, 18]] };
+  }
+
+  // ================= 2) 데스크톱 =================
+  const IC = {
+    folder: ["0000000000000000","0111110000000000","1000001000000000","1111111111111110","1000000000000010","1000000000000010","1000000000000010",
+             "1000000000000010","1000000000000010","1000000000000010","1000000000000010","1000000000000010","1111111111111110"],
+    doc:    ["0111111111000000","0100000000100000","0100000000010000","0100000000001000","0100000000001110","0101111111000010","0100000000000010",
+             "0101111111100010","0100000000000010","0101111110000010","0100000000000010","0101111111100010","0100000000000010","0111111111111110"],
+    disk:   ["1111111111111110","1001111111100110","1001111111100110","1001111111100110","1001111111111110","1000000000000010","1011111111111010",
+             "1010000000001010","1010111111101010","1010000000001010","1010111110001010","1010000000001010","1111111111111110"],
+    hd:     ["0111111111111110","1000000000000001","1000000000000001","1000000000000001","1000000000000001","1011000000000001","1000000000000001",
+             "0111111111111110","0010000000000100","0011111111111100"],
+    trash:  ["0000011111000000","0000100000100000","1111111111111110","1000000000000010","0100000000000100","0101001010010100","0101001010010100",
+             "0101001010010100","0101001010010100","0101001010010100","0101001010010100","0100000000000100","0011111111111000"],
+    clock:  ["0000111111000000","0011000000110000","0100000100001000","0100000100001000","1000000100000100","1000000111100100","1000000000000100",
+             "0100000000001000","0100000000001000","0011000000110000","0000111111000000"]
+  };
+  function iconLabel(k, x, y, label, inverted) {
+    bits(IC[k], x, y);
+    const lw = tw(label), lx = x + 8 - (lw >> 1), ly = y + 17;
+    if (inverted) { rect(lx - 2, ly - 2, lw + 4, 11, 1); text(label, lx, ly, 0); }
+    else { rect(lx - 2, ly - 2, lw + 4, 11, 0); text(label, lx, ly, 1); }
+  }
+  function drawDesk(now) {
+    setSize(320, 240);
+    const [ox, oy] = shift(now);
+    // 바탕 (회색 점묘)
+    for (let y = 13; y < H; y++) for (let x = 0; x < W; x++) if ((x + y) % 2 === 0 && y % 2 === 0) px(x, y);
+    menuBar(['FILE', 'EDIT', 'VIEW', 'CLOCK'], ox, now);
+    // 오른쪽 바탕 아이콘
+    iconLabel('hd', 290 + ox, 22 + oy, 'FOLD8', false);
+    iconLabel('disk', 290 + ox, 58 + oy, 'BACKUP', false);
+    iconLabel('trash', 290 + ox, 206 + oy, 'TRASH', false);
+    // 폴더 창
+    const wx = 10 + ox, wy = 20 + oy, ww = 256, wh = 116;
+    windowBox(wx, wy, ww, wh); stripedTitle(wx, wy, ww, 'DEOLNUREUM');
+    const pct = battery ? Math.round(battery.level * 100) + '%' : '';
+    text('4 ITEMS', wx + 5, wy + 14); text('FOLD8', wx + 118, wy + 14); if (pct) text(pct + ' BATT', wx + ww - 5 - tw(pct + ' BATT'), wy + 14);
+    for (let i = wx; i < wx + ww; i++) { px(i, wy + 23); px(i, wy + 25); }
+    // 스크롤 막대
+    const sbx = wx + ww - 12;
+    for (let j = wy + 25; j < wy + wh - 1; j++) px(sbx, j);
+    for (let j = wy + 36; j < wy + wh - 22; j++) for (let i = sbx + 1; i < wx + ww - 1; i++) if (dith(i, j, 0.5)) px(i, j);
+    bits(["00100","01110","11111","00100","00100"], sbx + 3, wy + 28); bits(["00100","00100","11111","01110","00100"], sbx + 3, wy + wh - 18);
+    for (let i = wx; i < wx + ww; i++) px(i, wy + wh - 12);
+    iconLabel('folder', wx + 22, wy + 36, 'WORK', false);
+    iconLabel('folder', wx + 80, wy + 36, 'PHOTOS', false);
+    iconLabel('doc', wx + 140, wy + 34, 'NOTES', false);
+    iconLabel('clock', wx + 196, wy + 36, 'CLOCK', true);
+    iconLabel('doc', wx + 22, wy + 78, 'CASE.STL', false);
+    // 시계 창 (앞에 겹침)
+    const cx = 92 + ox, cy = 104 + oy, cw = 186, ch = 104;
+    windowBox(cx, cy, cw, ch); stripedTitle(cx, cy, cw, 'CLOCK');
+    const ts = hhmm(now), sc = 5, tws = tw(ts, sc);
+    text(ts, cx + ((cw - tws) >> 1), cy + 22, 1, sc);
+    const sec = now.getSeconds();                       // 초 막대 (점선이 차오름)
+    const bx0 = cx + 14, bw = cw - 28;
+    frame(bx0, cy + 64, bw, 8);
+    for (let i = 0; i < Math.round((bw - 4) * sec / 59); i++) for (let j = 0; j < 4; j++) if ((i + j) % 2 === 0) px(bx0 + 2 + i, cy + 66 + j);
+    const ds = dstr(now); text(ds, cx + ((cw - tw(ds)) >> 1), cy + 82);
+    return { ink: [[0, 0, 0], [232, 232, 226]], paper: [[255, 255, 255], [0, 0, 0]] };
+  }
+
+  // ================= 3) 미니 컴퓨터 (밤하늘) =================
+  function drawMini(now) {
+    setSize(200, 150);
+    const [ox, oy] = shift(now);
+    if (!dark) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (dith(x + ox, y + oy, 0.03 + 0.10 * y / H)) px(x, y);
+    const base = 104 + oy;
+    for (let x = 0; x < W; x++) {
+      const h = Math.round(7 * (0.55 + 0.45 * Math.sin((x + ox) / W * 9.5) + 0.3 * Math.sin((x + ox) / W * 23 + 1)));
+      const top = base - h;
+      for (let y = top; y < base + 6; y++) px(x, y, (y === top || dith(x, y, (dark ? 0.12 : 0.25) + (dark ? 0.3 : 0.5) * (y - top) / (base + 6 - top))) ? 1 : 0);
+    }
+    for (let y = base + 6; y < H; y++) for (let x = 0; x < W; x++) px(x, y, dith(x, y, (dark ? 0.04 : 0.10) + (dark ? 0.12 : 0.25) * (y - base) / (H - base)) ? 1 : 0);
+    const cw = 92, ch = 88, cx = 54 + ox, cy = base - ch + 4;
+    for (let y = base + 3; y < base + 7; y++) for (let x = cx - 6; x < cx + cw + 6; x++) px(x, y, dith(x, y, 0.75) ? 1 : 0);
+    rect(cx, cy, cw, ch, 0);
+    for (let x = cx + 2; x < cx + cw - 2; x++) { px(x, cy); px(x, cy + ch - 1); }
+    for (let y = cy + 2; y < cy + ch - 2; y++) { px(cx, y); px(cx + cw - 1, y); }
+    px(cx + 1, cy + 1); px(cx + cw - 2, cy + 1); px(cx + 1, cy + ch - 2); px(cx + cw - 2, cy + ch - 2);
+    for (let y = cy + 3; y < cy + ch - 3; y++) for (let x = cx + cw - 6; x < cx + cw - 1; x++) if (dith(x, y, 0.35)) px(x, y);
+    const sw = 72, sh = 54, scx = cx + 8, scy = cy + 6;
+    frame(scx - 1, scy - 1, sw + 2, sh + 2); rect(scx, scy, sw, sh, 0);
+    if (!dark) for (let y = scy; y < scy + sh; y++) for (let x = scx; x < scx + sw; x++) if (dith(x, y, 0.06)) px(x, y);
+    const ts = hhmm(now), tws = tw(ts, 2), tx = scx + ((sw - tws) >> 1), ty = scy + 12;
+    rect(tx - 3, ty - 3, tws + 6, 20, 0); text(ts, tx, ty, 1, 2);
+    const ds = dstr(now), dw = tw(ds), dx = scx + ((sw - dw) >> 1), dy = ty + 22;
+    rect(dx - 2, dy - 2, dw + 4, 11, 0); text(ds, dx, dy);
+    if (now.getSeconds() % 2 === 0) rect(scx + 4, scy + sh - 7, 4, 3, 1);
+    const gy = scy + sh + ((cy + ch - scy - sh) >> 1);
+    for (let x = cx + 26; x < cx + cw - 26; x++) px(x, gy);
+    rect(cx + 6, cy + ch, 8, 1); rect(cx + cw - 14, cy + ch, 8, 1);
+    rect(162 + ox, 6 + oy, 32, 13, 0); batteryIcon(170 + ox, 9 + oy);
+    const s = 'DEOLNUREUM', sw2 = tw(s), sx2 = ((W - sw2) >> 1) + ox, sy2 = 136 + oy;
+    rect(sx2 - 3, sy2 - 3, sw2 + 6, 13, 0); text(s, sx2, sy2);
+    return { ink: [[26, 24, 20], [236, 226, 200]], paper: [[232, 219, 183], [0, 0, 0]] };
+  }
+
+  // ================= 공통 =================
+  function draw(ts) {
+    const now = new Date();
+    buf.fill(0);
+    const pal = style === 'desk' ? drawDesk(now) : style === 'mini' ? drawMini(now) : drawPaint(ts, now);
+    const ink = pal.ink[dark ? 1 : 0], paper = pal.paper[dark ? 1 : 0], d = img.data;
+    for (let i = 0; i < W * H; i++) { const c = buf[i] ? ink : paper; d[i*4] = c[0]; d[i*4+1] = c[1]; d[i*4+2] = c[2]; d[i*4+3] = 255; }
+    ctx.putImageData(img, 0, 0);
+    document.body.style.background = 'rgb(' + paper.join(',') + ')';
+  }
+  function fit() {
+    let s = Math.min(innerWidth / W, innerHeight / H);
+    if (s >= 2) s = Math.floor(s);
+    cv.style.width = (W * s) + 'px'; cv.style.height = (H * s) + 'px';
+  }
+  const menu = document.getElementById('menu'), modeBtn = document.getElementById('mode');
+  let hideT = 0;
+  function syncMenu() {
+    menu.querySelectorAll('[data-style]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.style === style)));
+    modeBtn.textContent = dark ? '밝게' : '어둡게';
+  }
+  function showMenu() { menu.classList.add('on'); clearTimeout(hideT); hideT = setTimeout(() => menu.classList.remove('on'), 5000); }
+  function save() { try { if (NATIVE) NATIVE.save(style, dark ? '1' : '0'); localStorage.setItem('dn_clock_style', style); localStorage.setItem('dn_clock_dark', dark ? '1' : '0'); } catch (e) {} }
+  menu.addEventListener('click', e => {
+    e.stopPropagation(); const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.style) { style = b.dataset.style; lastKey = ''; history.replaceState(null, '', '#' + style); }
+    else if (b.id === 'mode') dark = !dark;
+    else if (b.id === 'full') { try { if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {}); else document.exitFullscreen(); } catch (err) {} }
+    save(); syncMenu(); showMenu(); keepAwake();
+  });
+  document.body.addEventListener('click', () => {
+    if (AOD) { try { NATIVE && NATIVE.close(); } catch (e) {} return; }
+    if (menu.classList.contains('on')) menu.classList.remove('on'); else showMenu(); keepAwake();
+  });
+  addEventListener('hashchange', () => { const h = location.hash.slice(1); if (STYLES.includes(h)) { style = h; lastKey = ''; syncMenu(); } });
+  let wake = null;
+  const keepAwake = () => { try { if (navigator.wakeLock && !wake) navigator.wakeLock.request('screen').then(l => { wake = l; l.addEventListener('release', () => { wake = null; }); }).catch(() => {}); } catch (e) {} };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
+  if (!NATIVE) try { if (navigator.getBattery) navigator.getBattery().then(b => { battery = b; }).catch(() => {}); } catch (e) {}
+  addEventListener('resize', fit);
+  const loop = ts => { draw(ts); requestAnimationFrame(loop); };
+  const start = () => { fit(); syncMenu(); if (!AOD) showMenu(); else menu.style.display = 'none'; keepAwake(); requestAnimationFrame(loop); };
+  if (document.fonts && document.fonts.load) document.fonts.load('700 86px "Dancing Script"').then(start, start); else start();
+}
+</script>
+</body>
+</html>
