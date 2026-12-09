@@ -51,7 +51,7 @@ public class SettingsActivity extends Activity {
         // 화면 고르기
         root.addView(label("화면", 17, true));
         RadioGroup rg = new RadioGroup(this);
-        String[][] styles = {{"folk", "폴킨토시 (충전독 화면)"}, {"mini", "미니 컴퓨터 (밤하늘)"}, {"desk", "데스크톱"}, {"paint", "그림판"}};
+        String[][] styles = {{"hello", "헬로 (그림판 hello)"}, {"folk", "폴킨토시 (충전독 화면)"}, {"mini", "미니 컴퓨터 (밤하늘)"}, {"desk", "데스크톱"}, {"paint", "그림판"}};
         String cur = Prefs.style(this);
         for (String[] s : styles) {
             RadioButton r = new RadioButton(this); r.setText(s[1]); r.setTextSize(16); r.setTag(s[0]);

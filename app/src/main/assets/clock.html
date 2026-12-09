@@ -29,6 +29,7 @@
 <body>
 <canvas id="c" width="320" height="240" aria-label="레트로 픽셀 시계"></canvas>
 <div id="menu" role="toolbar" aria-label="화면 고르기">
+  <button data-style="hello">헬로</button>
   <button data-style="folk">폴킨토시</button>
   <button data-style="paint">그림판</button>
   <button data-style="desk">데스크톱</button>
@@ -46,8 +47,8 @@
   const octx = off.getContext('2d', { willReadFrequently: true });
   const BAYER = [[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]];
   const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const STYLES = ['folk', 'paint', 'desk', 'mini'];
-  let style = 'folk', dark = false, battery = null, lastKey = '', revealStart = 0, script = null;
+  const STYLES = ['hello', 'folk', 'paint', 'desk', 'mini'];
+  let style = 'hello', dark = false, battery = null, lastKey = '', revealStart = 0, script = null;
   try { dark = localStorage.getItem('dn_clock_dark') === '1'; const s = localStorage.getItem('dn_clock_style'); if (STYLES.includes(s)) style = s; } catch (e) {}
   if (STYLES.includes(location.hash.slice(1))) style = location.hash.slice(1);
   const Q = new URLSearchParams(location.search), AOD = Q.get('aod') === '1';
@@ -96,11 +97,11 @@
     for (let b = 0; b < bars; b++) rect(bx + 2 + b * 4, by + 2, 3, 3);
     if (!battery || battery.charging) bits(["010","110","010","011","010"], bx - 5, by);
   }
-  function menuBar(items, ox, now) {
+  function menuBar(items, ox, now, showTime) {
     rect(0, 0, W, 13, 0); for (let i = 0; i < W; i++) px(i, 12);
     bits(["0001000","0011100","1111111","0111110","0110110","1000001"], 5 + ox, 3);   // 별 로고 (오리지널)
     let mx = 20 + ox; for (const s of items) { text(s, mx, 3); mx += tw(s) + 9; }
-    const ds = dstr(now), bx = W - 27 + ox; batteryIcon(bx, 3); text(ds, bx - 10 - tw(ds), 3);
+    const ds = showTime ? hhmm(now) : dstr(now), bx = W - 27 + ox; batteryIcon(bx, 3); text(ds, bx - 10 - tw(ds), 3);
   }
   function stripedTitle(x, y, w, title) {
     for (let j = 0; j < 6; j++) if (j % 2 === 0) rect(x + 2, y + 3 + j, w - 4, 1);
@@ -131,15 +132,16 @@
     for (let i = 0; i < aw * ah; i++) if (d[i * 4 + 3] > 110) { m[i] = 1; const x = i % aw; if (x < minx) minx = x; if (x > maxx) maxx = x; }
     return { m, minx, maxx, aw, ah };
   }
-  function drawPaint(ts, now) {
+  function drawPaint(ts, now, word) {
     setSize(320, 240);
     const [ox, oy] = shift(now);
     const wx = 30 + ox, wy = 18 + oy, ww = W - 38, wh = H - 24;
     const py = wy + wh - 22, ax0 = 30 + 1, ay0 = 18 + 13, aw = ww - 2, ah = (18 + wh - 22 - 7) - ay0;
     const key = 'p' + hhmm(now) + W + 'x' + H;
-    if (key !== lastKey) { const re = lastKey.slice(0, 6) !== key.slice(0, 6); script = scriptTime(hhmm(now), aw, ah); lastKey = key; if (re) revealStart = ts; }
-    menuBar(['FILE', 'EDIT', 'VIEW', 'BRUSH', 'CLOCK'], ox, now);
-    windowBox(wx, wy, ww, wh); stripedTitle(wx, wy, ww, 'DEOLNUREUM');
+    if (key !== lastKey) { const re = lastKey.slice(0, 6) !== key.slice(0, 6); script = scriptTime(word || hhmm(now), aw, ah); lastKey = key; if (re) revealStart = ts; }
+    // 헬로: 그림판 창에 손글씨 hello (1분마다 다시 써짐), 시간은 메뉴바 오른쪽
+    menuBar(word ? ['FILE', 'EDIT', 'GOODIES', 'FONT', 'STYLE'] : ['FILE', 'EDIT', 'VIEW', 'BRUSH', 'CLOCK'], ox, now, !!word);
+    windowBox(wx, wy, ww, wh); stripedTitle(wx, wy, ww, word ? 'UNTITLED' : 'DEOLNUREUM');
     const tx = 6 + ox, ty = 24 + oy;
     for (let k = 0; k < 12; k++) {
       const cx = tx + (k % 2) * 11, cy = ty + ((k / 2) | 0) * 11;
@@ -321,7 +323,7 @@
   function draw(ts) {
     const now = new Date();
     buf.fill(0);
-    const pal = style === 'folk' ? drawFolk(now) : style === 'desk' ? drawDesk(now) : style === 'mini' ? drawMini(now) : drawPaint(ts, now);
+    const pal = style === 'hello' ? drawPaint(ts, now, 'hello') : style === 'folk' ? drawFolk(now) : style === 'desk' ? drawDesk(now) : style === 'mini' ? drawMini(now) : drawPaint(ts, now);
     const ink = pal.ink[dark ? 1 : 0], paper = pal.paper[dark ? 1 : 0], d = img.data;
     for (let i = 0; i < W * H; i++) { const c = buf[i] ? ink : paper; d[i*4] = c[0]; d[i*4+1] = c[1]; d[i*4+2] = c[2]; d[i*4+3] = 255; }
     ctx.putImageData(img, 0, 0);
