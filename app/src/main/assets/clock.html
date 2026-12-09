@@ -132,11 +132,19 @@
     for (let i = 0; i < aw * ah; i++) if (d[i * 4 + 3] > 110) { m[i] = 1; const x = i % aw; if (x < minx) minx = x; if (x > maxx) maxx = x; }
     return { m, minx, maxx, aw, ah };
   }
+  const PATS = [
+    () => 0, () => 1, (i, j, x, y) => dith(x, y, 0.5), (i, j, x, y) => dith(x, y, 0.25), (i, j, x, y) => dith(x, y, 0.75),
+    (i, j) => (i + j) % 4 === 0, (i, j) => (i - j + 40) % 4 === 0, (i, j) => j % 3 === 0, (i, j) => i % 3 === 0,
+    (i, j) => i % 4 === 0 || j % 4 === 0, (i, j) => j % 4 === 0 || (i + (((j >> 2) & 1) * 4)) % 8 === 0, (i, j) => i % 4 === 1 && j % 4 === 1,
+    (i, j, x, y) => dith(x, y, 0.125), (i, j) => ((i >> 1) + (j >> 1)) % 2 === 0, (i, j) => (i + j) % 4 < 2, (i, j, x, y) => dith(x, y, 0.875),
+    (i, j) => (i + j) % 6 === 0 || (i - j + 60) % 6 === 0, (i, j) => j % 2 === 0, (i, j) => (i % 4 === 0) !== (j % 4 === 0), (i, j) => Math.abs((i % 6) - 3) === j % 3,
+    (i, j) => (i * i + j) % 5 === 0, (i, j) => i % 2 === 0, (i, j) => (i - j + 40) % 4 < 2, (i, j) => (i % 3 === 0 && j % 3 === 0) || (i % 3 === 1 && j % 3 === 2)
+  ];
   function drawPaint(ts, now, word) {
     setSize(320, 240);
     const [ox, oy] = shift(now);
     const wx = 30 + ox, wy = 18 + oy, ww = W - 38, wh = H - 24;
-    const py = wy + wh - 22, ax0 = 30 + 1, ay0 = 18 + 13, aw = ww - 2, ah = (18 + wh - 22 - 7) - ay0;
+    const pt = wy + wh - 28, ax0 = 30 + 1, ay0 = 18 + 13, aw = ww - 2, ah = (18 + wh - 28) - ay0;
     const key = 'p' + hhmm(now) + W + 'x' + H;
     if (key !== lastKey) { const re = lastKey.slice(0, 6) !== key.slice(0, 6); script = scriptTime(word || hhmm(now), aw, ah); lastKey = key; if (re) revealStart = ts; }
     // 헬로: 그림판 창에 손글씨 hello (1분마다 다시 써짐), 시간은 메뉴바 오른쪽
@@ -149,16 +157,17 @@
       if (k === 1) for (let j = cy + 1; j < cy + 10; j++) for (let i = cx + 1; i < cx + 10; i++) buf[j * W + i] ^= 1;
     }
     for (let k = 0; k < 4; k++) rect(tx + 4, ty + 72 + k * 6, 14, k + 1);
-    const pxs = wx + 30, np = Math.floor((ww - 36) / 13);
-    for (let k = 0; k < np; k++) {
-      const x0 = pxs + k * 13; frame(x0, py, 12, 12);
-      for (let j = py + 1; j < py + 11; j++) for (let i = x0 + 1; i < x0 + 11; i++) if (k % 3 === 2 ? ((i + j) % 4 === 0) : dith(i, j, k / (np - 1))) px(i, j);
+    // 아래 무늬 팔레트: 맥페인트처럼 두 줄
+    const pxs = wx + 30, np = Math.floor((ww - 37) / 11);
+    for (let r = 0; r < 2; r++) for (let k = 0; k < np; k++) {
+      const x0 = pxs + k * 11, y0 = pt + 3 + r * 10, n = r * np + k; frame(x0, y0, 12, 11);
+      for (let j = 1; j < 10; j++) for (let i = 1; i < 11; i++) if (PATS[n % PATS.length](i, j, x0 + i, y0 + j)) px(x0 + i, y0 + j);
     }
-    frame(wx + 6, py - 2, 18, 16); for (let j = py; j < py + 12; j++) for (let i = wx + 8; i < wx + 22; i++) if (dith(i, j, 0.5)) px(i, j);
-    for (let i = wx + 1; i < wx + ww - 1; i++) px(i, py - 6);
+    frame(wx + 6, pt + 3, 18, 21); for (let j = pt + 5; j < pt + 22; j++) for (let i = wx + 8; i < wx + 22; i++) if (dith(i, j, 0.5)) px(i, j);
+    for (let i = wx + 1; i < wx + ww - 1; i++) px(i, pt);
     const t = reduce ? 1 : Math.min(1, (ts - revealStart) / 2600);
     const edge = script.minx - 2 + (script.maxx - script.minx + 4) * t;
-    for (let y = wy + 13; y < py - 7; y++) for (let x = wx + 1; x < wx + ww - 1; x++) {
+    for (let y = wy + 13; y < pt; y++) for (let x = wx + 1; x < wx + ww - 1; x++) {
       const sx = x - ox - ax0, sy = y - oy - ay0;
       if (sx >= 0 && sx < script.aw && sy >= 0 && sy < script.ah && script.m[sy * script.aw + sx] && sx <= edge) px(x, y);
     }
