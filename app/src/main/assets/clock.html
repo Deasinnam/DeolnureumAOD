@@ -29,6 +29,7 @@
 <body>
 <canvas id="c" width="320" height="240" aria-label="레트로 픽셀 시계"></canvas>
 <div id="menu" role="toolbar" aria-label="화면 고르기">
+  <button data-style="folk">폴킨토시</button>
   <button data-style="paint">그림판</button>
   <button data-style="desk">데스크톱</button>
   <button data-style="mini">미니 컴퓨터</button>
@@ -45,8 +46,8 @@
   const octx = off.getContext('2d', { willReadFrequently: true });
   const BAYER = [[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]];
   const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const STYLES = ['paint', 'desk', 'mini'];
-  let style = 'paint', dark = false, battery = null, lastKey = '', revealStart = 0, script = null;
+  const STYLES = ['folk', 'paint', 'desk', 'mini'];
+  let style = 'folk', dark = false, battery = null, lastKey = '', revealStart = 0, script = null;
   try { dark = localStorage.getItem('dn_clock_dark') === '1'; const s = localStorage.getItem('dn_clock_style'); if (STYLES.includes(s)) style = s; } catch (e) {}
   if (STYLES.includes(location.hash.slice(1))) style = location.hash.slice(1);
   const Q = new URLSearchParams(location.search), AOD = Q.get('aod') === '1';
@@ -263,11 +264,64 @@
     return { ink: [[26, 24, 20], [236, 226, 200]], paper: [[232, 219, 183], [0, 0, 0]] };
   }
 
+  // ================= 0) 폴킨토시 (제품 렌더 화면) =================
+  // 크림색 화면 · 위 메뉴바 선(왼쪽 ■■■, 오른쪽 배터리 막대 4칸) · 가운데 Happy Mac · 양옆 ··· · 아래 작은 시계
+  function happyMac(x0, y0, u, now) {
+    const R_ = (x, y, w, h, v = 1) => rect(x0 + x * u, y0 + y * u, w * u, h * u, v);
+    // 몸체 18x22 (모서리 깎음)
+    R_(1, 0, 16, 1); R_(1, 21, 16, 1); R_(0, 1, 1, 20); R_(17, 1, 1, 20);
+    // 화면 테 14x11
+    R_(2, 2, 14, 1); R_(2, 12, 14, 1); R_(2, 2, 1, 11); R_(15, 2, 1, 11);
+    // 얼굴: 눈 (가끔 깜빡임) · 코 · 웃는 입
+    const blink = !reduce && (now.getSeconds() % 7 === 0) && (now.getMilliseconds() < 180);
+    if (blink) { R_(6, 6, 1, 1); R_(11, 6, 1, 1); } else { R_(6, 5, 1, 2); R_(11, 5, 1, 2); }
+    R_(9, 5, 1, 3); R_(8, 7, 1, 1);
+    R_(6, 9, 1, 1); R_(7, 10, 4, 1); R_(11, 9, 1, 1);
+    // 플로피 슬롯
+    R_(10, 16, 5, 1);
+    // 받침과 다리
+    R_(1, 22, 16, 2); R_(2, 24, 3, 2); R_(13, 24, 3, 2);
+  }
+  function drawFolk(now) {
+    setSize(240, 180);
+    const [ox, oy] = shift(now);
+    const mx = Math.round(W * 0.07), lineY = Math.round(H * 0.14) + oy, t = Math.max(1, Math.round(H / 150));
+    // 메뉴바 선
+    rect(mx + ox, lineY, W - 2 * mx, t);
+    // 왼쪽 ■■■
+    const sq = Math.max(2, Math.round(H / 75));
+    for (let i = 0; i < 3; i++) rect(mx + ox + 2 + i * (sq + sq), lineY - sq * 2 - t, sq, sq);
+    // 오른쪽 배터리 막대 4칸 (잔량만큼 채움, 충전 중이면 한 칸씩 차오름)
+    const bw = Math.max(2, Math.round(H / 90)), bh = sq * 2, gap = bw + 1;
+    const lv = battery ? battery.level : 1, chg = !battery || battery.charging;
+    let n = Math.max(1, Math.min(4, Math.ceil(lv * 4)));
+    if (chg && !reduce && n < 4) n = n + (now.getSeconds() % 2);
+    const rx = W - mx + ox - 2 - (4 * gap - 1);
+    for (let i = 0; i < 4; i++) {
+      const x = rx + i * gap, y = lineY - bh - t - 1;
+      if (i < n) rect(x, y, bw, bh); else { rect(x, y, bw, 1); rect(x, y + bh - 1, bw, 1); }
+    }
+    // Happy Mac
+    const u = Math.max(2, Math.round(Math.min(H * 0.36, W * 0.30 * 1.45) / 27));
+    const hw = 18 * u, hh = 26 * u, hx = ((W - hw) >> 1) + ox, hy = Math.round(H * 0.22) + oy;
+    happyMac(hx, hy, u, now);
+    // 양옆 ··· (왼쪽은 조금 아래, 오른쪽은 조금 위: 렌더와 같은 배치)
+    const dot = Math.max(2, Math.round(u * 0.8)), dgap = dot * 2;
+    const dots = (x, y) => { for (let i = 0; i < 3; i++) rect(x + i * dgap, y, dot, dot); };
+    dots(Math.round(W * 0.16) + ox, Math.round(H * 0.70) + oy);
+    dots(Math.round(W * 0.84) - 5 * dot + ox, Math.round(H * 0.64) + oy);
+    // 시계: Happy Mac 아래 가운데
+    const ts = hhmm(now), sc = Math.max(2, Math.round(u * 0.7)), tws = tw(ts, sc);
+    const ty = Math.min(H - 7 * sc - Math.round(H * 0.08), hy + hh + Math.round(H * 0.08));
+    text(ts, ((W - tws) >> 1) + ox, ty, 1, sc);
+    return { ink: [[26, 24, 20], [236, 226, 200]], paper: [[236, 230, 204], [0, 0, 0]] };
+  }
+
   // ================= 공통 =================
   function draw(ts) {
     const now = new Date();
     buf.fill(0);
-    const pal = style === 'desk' ? drawDesk(now) : style === 'mini' ? drawMini(now) : drawPaint(ts, now);
+    const pal = style === 'folk' ? drawFolk(now) : style === 'desk' ? drawDesk(now) : style === 'mini' ? drawMini(now) : drawPaint(ts, now);
     const ink = pal.ink[dark ? 1 : 0], paper = pal.paper[dark ? 1 : 0], d = img.data;
     for (let i = 0; i < W * H; i++) { const c = buf[i] ? ink : paper; d[i*4] = c[0]; d[i*4+1] = c[1]; d[i*4+2] = c[2]; d[i*4+3] = 255; }
     ctx.putImageData(img, 0, 0);
