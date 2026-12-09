@@ -64,6 +64,14 @@ public class SettingsActivity extends Activity {
         });
         root.addView(rg);
 
+        // 헬로 화면에 쓸 글자
+        root.addView(label("헬로 화면 글자", 17, true));
+        root.addView(choice(Prefs.HELLO_WORD, Prefs.helloWord(this), new String[][]{{"hello", "hello (손글씨)"}, {"time", "시계 (손글씨 시간)"}}));
+
+        // 배경색
+        root.addView(label("배경", 17, true));
+        root.addView(choice(Prefs.AOD_BG, Prefs.aodBg(this), new String[][]{{"light", "밝은 배경 (헬로는 아이보리)"}, {"black", "검은 배경 (배터리·번인 절약)"}}));
+
         Button preview = new Button(this); preview.setText("미리 보기");
         preview.setOnClickListener(v -> startActivity(new Intent(this, AodActivity.class).putExtra(AodActivity.EXTRA_PREVIEW, true)));
         root.addView(preview);
@@ -120,8 +128,23 @@ public class SettingsActivity extends Activity {
             root.addView(fsi);
         }
 
-        TextView note = label("· 삼성 기본 AOD는 설정 → 잠금화면 및 AOD에서 꺼 두면 겹치지 않아요.\n· 시계는 1분마다 1픽셀씩 움직여 번인을 막아요.", 14, false);
+        TextView note = label("· 삼성 기본 AOD는 설정 → 잠금화면 및 AOD에서 꺼 두면 겹치지 않아요.\n· 시계는 1분마다 1픽셀씩 움직여 번인을 막아요.\n· 밝은 배경은 화면 대부분이 켜져서 배터리를 더 써요. 충전독에 거치해 쓸 때 추천해요.", 14, false);
         note.setGravity(Gravity.START); root.addView(note);
+    }
+
+    /** 라디오 버튼 묶음: 고르면 바로 저장 */
+    private RadioGroup choice(String key, String cur, String[][] items) {
+        RadioGroup g = new RadioGroup(this);
+        for (String[] s : items) {
+            RadioButton r = new RadioButton(this); r.setText(s[1]); r.setTextSize(16); r.setTag(s[0]);
+            r.setMinHeight(dp(44)); r.setId(View.generateViewId());
+            g.addView(r); if (s[0].equals(cur)) r.setChecked(true);
+        }
+        g.setOnCheckedChangeListener((gr, id) -> {
+            View v = gr.findViewById(id);
+            if (v != null) Prefs.get(this).edit().putString(key, (String) v.getTag()).apply();
+        });
+        return g;
     }
 
     private String timeoutText(int m) { return m == 0 ? "충전 안 할 때 자동 꺼짐: 끄지 않음" : "충전 안 할 때 자동 꺼짐: " + m + "분 뒤"; }

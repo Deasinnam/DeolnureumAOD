@@ -53,7 +53,8 @@
   if (STYLES.includes(location.hash.slice(1))) style = location.hash.slice(1);
   const Q = new URLSearchParams(location.search), AOD = Q.get('aod') === '1';
   if (STYLES.includes(Q.get('style'))) style = Q.get('style');
-  if (Q.get('dark') === '1' || (AOD && style !== 'hello')) dark = true; else if (Q.get('dark') === '0' || (AOD && style === 'hello')) dark = false;   // 헬로는 AOD에서도 아이보리 배경
+  if (Q.get('dark') === '1' || (AOD && Q.get('bg') !== 'light')) dark = true; else if (Q.get('dark') === '0' || (AOD && Q.get('bg') === 'light')) dark = false;   // AOD 배경: 앱 설정(bg=light 밝은 배경 / 그 외 검정)
+  const HELLO_TIME = Q.get('word') === 'time';   // 헬로 화면에 hello 대신 시계 쓰기
   const NATIVE = window.DeolnureumAOD || null;
   function readNativeBattery() { try { if (NATIVE) { const v = String(NATIVE.battery()).split(','); battery = { level: parseFloat(v[0]), charging: v[1] === '1' }; } } catch (e) {} }
   readNativeBattery(); setInterval(readNativeBattery, 30000);
@@ -148,8 +149,9 @@
     const key = 'p' + hhmm(now) + W + 'x' + H;
     if (key !== lastKey) { const re = lastKey.slice(0, 6) !== key.slice(0, 6); script = scriptTime(word || hhmm(now), aw, ah); lastKey = key; if (re) revealStart = ts; }
     // 헬로: 그림판 창에 손글씨 hello (1분마다 다시 써짐), 시간은 메뉴바 오른쪽
-    menuBar(word ? ['FILE', 'EDIT', 'GOODIES', 'FONT', 'STYLE'] : ['FILE', 'EDIT', 'VIEW', 'BRUSH', 'CLOCK'], ox, now, !!word);
-    windowBox(wx, wy, ww, wh); stripedTitle(wx, wy, ww, word ? 'UNTITLED' : 'DEOLNUREUM');
+    const hello = style === 'hello';
+    menuBar(hello ? ['FILE', 'EDIT', 'GOODIES', 'FONT', 'STYLE'] : ['FILE', 'EDIT', 'VIEW', 'BRUSH', 'CLOCK'], ox, now, !!word);
+    windowBox(wx, wy, ww, wh); stripedTitle(wx, wy, ww, hello ? 'UNTITLED' : 'DEOLNUREUM');
     const tx = 6 + ox, ty = 24 + oy;
     for (let k = 0; k < 12; k++) {
       const cx = tx + (k % 2) * 11, cy = ty + ((k / 2) | 0) * 11;
@@ -332,7 +334,7 @@
   function draw(ts) {
     const now = new Date();
     buf.fill(0);
-    const pal = style === 'hello' ? Object.assign(drawPaint(ts, now, 'hello'), { ink: [[30, 28, 24], [240, 232, 210]], paper: [[242, 236, 216], [0, 0, 0]] }) : style === 'folk' ? drawFolk(now) : style === 'desk' ? drawDesk(now) : style === 'mini' ? drawMini(now) : drawPaint(ts, now);
+    const pal = style === 'hello' ? Object.assign(drawPaint(ts, now, HELLO_TIME ? null : 'hello'), { ink: [[30, 28, 24], [240, 232, 210]], paper: [[242, 236, 216], [0, 0, 0]] }) : style === 'folk' ? drawFolk(now) : style === 'desk' ? drawDesk(now) : style === 'mini' ? drawMini(now) : drawPaint(ts, now);
     const ink = pal.ink[dark ? 1 : 0], paper = pal.paper[dark ? 1 : 0], d = img.data;
     for (let i = 0; i < W * H; i++) { const c = buf[i] ? ink : paper; d[i*4] = c[0]; d[i*4+1] = c[1]; d[i*4+2] = c[2]; d[i*4+3] = 255; }
     ctx.putImageData(img, 0, 0);

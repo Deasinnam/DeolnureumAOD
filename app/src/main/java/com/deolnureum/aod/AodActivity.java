@@ -56,7 +56,7 @@ public class AodActivity extends Activity {
         web.addJavascriptInterface(new Bridge(), "DeolnureumAOD");
         setContentView(web);
         hideBars();
-        web.loadUrl("file:///android_asset/clock.html?aod=1&style=" + Prefs.style(this));
+        web.loadUrl("file:///android_asset/clock.html?aod=1&style=" + Prefs.style(this) + "&bg=" + Prefs.aodBg(this) + "&word=" + Prefs.helloWord(this));
         scheduleTimeout();
     }
 
