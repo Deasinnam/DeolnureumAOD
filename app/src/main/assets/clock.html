@@ -53,7 +53,7 @@
   if (STYLES.includes(location.hash.slice(1))) style = location.hash.slice(1);
   const Q = new URLSearchParams(location.search), AOD = Q.get('aod') === '1';
   if (STYLES.includes(Q.get('style'))) style = Q.get('style');
-  if (Q.get('dark') === '1' || AOD) dark = true; else if (Q.get('dark') === '0') dark = false;
+  if (Q.get('dark') === '1' || (AOD && style !== 'hello')) dark = true; else if (Q.get('dark') === '0' || (AOD && style === 'hello')) dark = false;   // 헬로는 AOD에서도 아이보리 배경
   const NATIVE = window.DeolnureumAOD || null;
   function readNativeBattery() { try { if (NATIVE) { const v = String(NATIVE.battery()).split(','); battery = { level: parseFloat(v[0]), charging: v[1] === '1' }; } } catch (e) {} }
   readNativeBattery(); setInterval(readNativeBattery, 30000);
@@ -323,7 +323,7 @@
   function draw(ts) {
     const now = new Date();
     buf.fill(0);
-    const pal = style === 'hello' ? drawPaint(ts, now, 'hello') : style === 'folk' ? drawFolk(now) : style === 'desk' ? drawDesk(now) : style === 'mini' ? drawMini(now) : drawPaint(ts, now);
+    const pal = style === 'hello' ? Object.assign(drawPaint(ts, now, 'hello'), { ink: [[30, 28, 24], [240, 232, 210]], paper: [[242, 236, 216], [0, 0, 0]] }) : style === 'folk' ? drawFolk(now) : style === 'desk' ? drawDesk(now) : style === 'mini' ? drawMini(now) : drawPaint(ts, now);
     const ink = pal.ink[dark ? 1 : 0], paper = pal.paper[dark ? 1 : 0], d = img.data;
     for (let i = 0; i < W * H; i++) { const c = buf[i] ? ink : paper; d[i*4] = c[0]; d[i*4+1] = c[1]; d[i*4+2] = c[2]; d[i*4+3] = 255; }
     ctx.putImageData(img, 0, 0);
