@@ -13,6 +13,9 @@ import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.CheckBox;
+import android.app.TimePickerDialog;
+import android.app.NotificationManager;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
@@ -25,6 +28,11 @@ import android.widget.TextView;
 public class SettingsActivity extends Activity {
     private TextView permState;
     private Switch enable;
+    private TextView keyState, lastKey;
+    private final Button[] learnBtn = new Button[3];
+    private Button alarmTime;
+    private Switch alarmSw;
+    private static final String[] SLOT = {"왼쪽", "가운데", "오른쪽"};
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
@@ -113,6 +121,8 @@ public class SettingsActivity extends Activity {
         });
         root.addView(tb);
 
+        buttonSection(root);
+
         // 권한
         root.addView(label("필요한 권한", 17, true));
         permState = label("", 15, false); root.addView(permState);
@@ -130,6 +140,96 @@ public class SettingsActivity extends Activity {
 
         TextView note = label("· 삼성 기본 AOD는 설정 → 잠금화면 및 AOD에서 꺼 두면 겹치지 않아요.\n· 시계는 1분마다 1픽셀씩 움직여 번인을 막아요.\n· 밝은 배경은 화면 대부분이 켜져서 배터리를 더 써요. 충전독에 거치해 쓸 때 추천해요.", 14, false);
         note.setGravity(Gravity.START); root.addView(note);
+    }
+
+    /** 블루투스 키보드(키 3개) 버튼 기능 */
+    private void buttonSection(LinearLayout root) {
+        root.addView(label("버튼 (블루투스 키보드)", 20, true));
+        root.addView(label("키 3개짜리 키보드로 모드별 기능을 실행해요. 한 번 / 두 번 누르기, 왼쪽+오른쪽 동시 누르기 = 다음 모드.", 14, false));
+        keyState = label("", 15, false); root.addView(keyState);
+        Button acc = new Button(this); acc.setText("접근성에서 '덜누름 버튼' 켜기");
+        acc.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        root.addView(acc);
+
+        Switch on = new Switch(this); on.setText("버튼 기능 사용"); on.setTextSize(16); on.setMinHeight(dp(48));
+        on.setChecked(Prefs.buttonsOn(this));
+        on.setOnCheckedChangeListener((v, b) -> Prefs.get(this).edit().putBoolean(Prefs.BUTTONS_ON, b).apply());
+        root.addView(on);
+
+        root.addView(label("키 등록 (버튼을 누른 뒤 키보드의 해당 키를 누르세요)", 15, true));
+        for (int i = 0; i < 3; i++) {
+            final int slot = i;
+            learnBtn[i] = new Button(this);
+            learnBtn[i].setOnClickListener(v -> {
+                if (!KeyService.running()) { keyState.setText("✗ 먼저 접근성에서 '덜누름 버튼'을 켜 주세요"); return; }
+                KeyService.learnSlot = slot;
+                learnBtn[slot].setText(SLOT[slot] + " 키: 지금 키보드의 키를 누르세요…");
+            });
+            root.addView(learnBtn[i]);
+        }
+        Button reset = new Button(this); reset.setText("기본값으로 (Ctrl+C / Ctrl+V / Ctrl+X, 모든 키보드)");
+        reset.setOnClickListener(v -> {
+            android.content.SharedPreferences.Editor e = Prefs.get(this).edit();
+            for (int i = 0; i < 3; i++) e.remove(Prefs.KEY_PREFIX + i);
+            e.remove(Prefs.KEY_DEV).apply();
+            updateKeys();
+        });
+        root.addView(reset);
+        lastKey = label("마지막으로 받은 키: -", 14, false); root.addView(lastKey);
+
+        root.addView(label("쓸 모드", 15, true));
+        String[][] modes = {{"alarm", "① 알람: AOD 켜기·끄기 / 스타일 / 밝기 / 알람 / 낮잠"}, {"ent", "② 엔터테인: 볼륨 / 넷플릭스 / 재생 / 10초 이동"},
+                {"focus", "③ 집중: 소리·진동·무음 / 방해 금지 / 25분 타이머"}, {"read", "④ 읽기: 페이지 넘김 / 화면 켜 두기 / 자동 스크롤"}};
+        for (String[] m : modes) {
+            CheckBox cb = new CheckBox(this); cb.setText(m[1]); cb.setTextSize(15); cb.setMinHeight(dp(44));
+            cb.setChecked(Prefs.modeOn(this, m[0]));
+            cb.setOnCheckedChangeListener((v, b) -> Prefs.setModeOn(this, m[0], b));
+            root.addView(cb);
+        }
+
+        root.addView(label("읽기 모드 넘기는 방식", 15, true));
+        root.addView(choice(Prefs.READ_STYLE, Prefs.readStyle(this), new String[][]{{"swipe", "위아래로 넘기기 (웹툰·웹페이지·쇼츠)"}, {"tap", "좌우 탭 (전자책)"}}));
+
+        root.addView(label("매일 알람", 15, true));
+        alarmSw = new Switch(this); alarmSw.setText("매일 알람 켜기"); alarmSw.setTextSize(16); alarmSw.setMinHeight(dp(48));
+        alarmSw.setChecked(Prefs.alarmOn(this));
+        alarmSw.setOnCheckedChangeListener((v, b) -> { Prefs.get(this).edit().putBoolean(Prefs.ALARM_ON, b).apply(); Alarm.schedule(this); });
+        root.addView(alarmSw);
+        alarmTime = new Button(this);
+        alarmTime.setOnClickListener(v -> new TimePickerDialog(this, (tp, h, m) -> {
+            Prefs.get(this).edit().putInt(Prefs.ALARM_H, h).putInt(Prefs.ALARM_M, m).putBoolean(Prefs.ALARM_ON, true).apply();
+            alarmSw.setChecked(true); Alarm.schedule(this); updateKeys();
+        }, Prefs.alarmH(this), Prefs.alarmM(this), true).show());
+        root.addView(alarmTime);
+
+        Button dnd = new Button(this); dnd.setText("'방해 금지 권한' 허용하기 (집중 모드 무음·방해 금지용)");
+        dnd.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)));
+        root.addView(dnd);
+        if (Build.VERSION.SDK_INT >= 31 && Build.VERSION.SDK_INT < 33) {
+            Button ex = new Button(this); ex.setText("'정확한 알람' 허용하기");
+            ex.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + getPackageName()))));
+            root.addView(ex);
+        }
+        root.addView(label("· 알람이 울리면 어느 모드든 버튼 아무거나 = 5분 뒤 다시, 가운데 두 번 = 끄기.\n· 넷플릭스·볼륨·페이지 넘김은 앱이 꺼져 있어도 동작해요.\n· 등록한 키는 다른 앱에서 가로채져요. 끄려면 '버튼 기능 사용'을 끄세요.", 13, false));
+        updateKeys();
+    }
+
+    private void updateKeys() {
+        if (keyState == null) return;
+        boolean run = KeyService.running();
+        String dev = Prefs.keyDevice(this);
+        keyState.setText((run ? "✓ 덜누름 버튼: 켜짐" : "✗ 덜누름 버튼: 꺼짐 (접근성에서 켜 주세요)")
+                + "\n지금 모드: " + Prefs.modeName(Prefs.mode(this))
+                + "\n키보드: " + (dev.isEmpty() ? "모든 키보드" : dev));
+        for (int i = 0; i < 3; i++) if (KeyService.learnSlot != i) learnBtn[i].setText(SLOT[i] + " 키: " + Prefs.key(this, i) + "  (다시 등록)");
+        alarmTime.setText("알람 시각: " + Alarm.dailyText(this) + "  (바꾸기)");
+        if (alarmSw != null) alarmSw.setChecked(Prefs.alarmOn(this));
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        KeyService.listener = null;
+        KeyService.learnSlot = -1;
     }
 
     /** 라디오 버튼 묶음: 고르면 바로 저장 */
@@ -166,6 +266,11 @@ public class SettingsActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             t += "\n✗ 알림: 허용 필요 (자동 실행을 켜면 물어봐요)";
         permState.setText(t);
+        updateKeys();
+        KeyService.listener = (id, dev, bound) -> {
+            lastKey.setText("마지막으로 받은 키: " + id + (dev.isEmpty() ? "" : "  (" + dev + ")") + (bound ? "  ✓ 등록된 키" : ""));
+            updateKeys();
+        };
         if (Prefs.enabled(this)) AodService.start(this);
     }
 }

@@ -8,5 +8,6 @@ import android.content.Intent;
 public class BootReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context c, Intent i) {
         if (Prefs.enabled(c)) AodService.start(c);
+        Alarm.schedule(c);   // 알람 다시 예약
     }
 }

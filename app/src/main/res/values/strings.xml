@@ -1,1 +1,5 @@
-<resources><string name="app_name">덜누름 AOD</string></resources>
+<resources>
+    <string name="app_name">덜누름 AOD</string>
+    <string name="key_service_name">덜누름 버튼</string>
+    <string name="key_service_desc">블루투스 키보드의 키 3개로 AOD 시계, 알람, 볼륨, 넷플릭스, 페이지 넘김을 조작해요. 설정에서 등록한 키만 가로채고, 입력한 내용은 저장하거나 보내지 않아요.</string>
+</resources>

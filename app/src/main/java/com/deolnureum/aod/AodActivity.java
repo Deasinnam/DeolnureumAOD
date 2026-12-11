@@ -18,11 +18,18 @@ import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+import android.graphics.Typeface;
+import android.view.Gravity;
 
 /** 화면이 꺼지면 잠금화면 위에 뜨는 레트로 시계 (누르면 닫힘) */
 public class AodActivity extends Activity {
     static final String EXTRA_PREVIEW = "preview";
+    static volatile AodActivity instance;
     private WebView web;
+    private TextView status;
+    private final Runnable statusTick = new Runnable() { @Override public void run() { refreshStatus(); handler.postDelayed(this, 15_000); } };
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable timeout = this::finish;
     private boolean preview;
@@ -34,6 +41,7 @@ public class AodActivity extends Activity {
     @SuppressLint("SetJavaScriptEnabled")
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        instance = this;
         preview = getIntent().getBooleanExtra(EXTRA_PREVIEW, false);
         android.app.NotificationManager nm = getSystemService(android.app.NotificationManager.class);
         if (nm != null) nm.cancel(AodService.SHOW_ID);
@@ -42,7 +50,7 @@ public class AodActivity extends Activity {
                 | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
                 | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
         WindowManager.LayoutParams lp = getWindow().getAttributes();
-        lp.screenBrightness = Math.max(0.01f, Prefs.brightness(this) / 100f);   // 어둡게
+        lp.screenBrightness = brightness();   // 어둡게
         if (Build.VERSION.SDK_INT >= 30) lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;   // 카메라 구멍 쪽까지 꽉 채움
         else if (Build.VERSION.SDK_INT >= 28) lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         getWindow().setAttributes(lp);
@@ -54,10 +62,44 @@ public class AodActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(true);
         web.addJavascriptInterface(new Bridge(), "DeolnureumAOD");
-        setContentView(web);
+        FrameLayout frame = new FrameLayout(this);
+        frame.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        // 아래쪽 상태 줄: 지금 모드 · 알람 · 타이머 (버튼 기능을 쓸 때만)
+        status = new TextView(this);
+        status.setTextSize(12); status.setTypeface(Typeface.MONOSPACE);
+        status.setTextColor(Color.argb(150, 128, 122, 110));
+        int pad = Math.round(10 * getResources().getDisplayMetrics().density);
+        status.setPadding(pad * 2, pad, pad * 2, pad);
+        frame.addView(status, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START));
+        setContentView(frame);
         hideBars();
-        web.loadUrl("file:///android_asset/clock.html?aod=1&style=" + Prefs.style(this) + "&bg=" + Prefs.aodBg(this) + "&word=" + Prefs.helloWord(this));
+        load();
+        handler.post(statusTick);
         scheduleTimeout();
+    }
+
+    private void load() {
+        web.loadUrl("file:///android_asset/clock.html?aod=1&style=" + Prefs.style(this) + "&bg=" + Prefs.aodBg(this) + "&word=" + Prefs.helloWord(this));
+    }
+
+    /** 버튼으로 스타일을 바꿨을 때 */
+    void reload() { if (web != null) load(); }
+
+    private float brightness() { return Prefs.dim(this) ? 0.01f : Math.max(0.01f, Prefs.brightness(this) / 100f); }
+
+    void applyBrightness() {
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        lp.screenBrightness = brightness();
+        getWindow().setAttributes(lp);
+    }
+
+    void refreshStatus() {
+        if (status == null) return;
+        boolean show = KeyService.running() && Prefs.buttonsOn(this);
+        status.setText(show ? Alarm.summary(this) : "");
+        // 번인 방지: 1분마다 조금씩 위치 이동
+        long m = System.currentTimeMillis() / 60_000L;
+        status.setTranslationX((m % 5) * 3); status.setTranslationY(-(m % 3) * 3);
     }
 
     private void scheduleTimeout() {
@@ -96,6 +138,8 @@ public class AodActivity extends Activity {
 
     @Override protected void onDestroy() {
         handler.removeCallbacks(timeout);
+        handler.removeCallbacks(statusTick);
+        if (instance == this) instance = null;
         if (web != null) { web.destroy(); web = null; }
         super.onDestroy();
     }
